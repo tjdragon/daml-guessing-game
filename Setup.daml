@@ -1,0 +1,96 @@
+module Setup where
+
+import Daml.Script
+import NumberGuessingGame
+
+-- Setup script to initialize parties and create the game
+setup : Script ()
+setup = do
+  -- Allocate parties
+  generator <- allocatePartyWithHint "PartyP" (PartyIdHint "PartyP")
+  guesser <- allocatePartyWithHint "PartyQ" (PartyIdHint "PartyQ")
+
+  -- Party P creates a guessing game with a secret number
+  -- In a real scenario, you might use a more sophisticated random number generation
+  -- For this example, we'll use a predetermined "random" number
+  let secretNumber = 42
+      maxAttempts = 5
+
+  gameCid <- submit generator do
+    createCmd GuessingGame
+      with
+        generator
+        guesser
+        secretNumber
+        attempts = 0
+        maxAttempts
+        gameActive = True
+
+  debug ("Game created with contract ID: " <> show gameCid)
+  debug ("Secret number is: " <> show secretNumber <> " (hidden from guesser)")
+  
+  return ()
+
+-- Script to demonstrate gameplay
+playGame : Script ()
+playGame = do
+  -- Setup the game
+  generator <- allocatePartyWithHint "PartyP" (PartyIdHint "PartyP")
+  guesser <- allocatePartyWithHint "PartyQ" (PartyIdHint "PartyQ")
+
+  let secretNumber = 42
+      maxAttempts = 5
+
+  gameCid <- submit generator do
+    createCmd GuessingGame
+      with
+        generator
+        guesser
+        secretNumber
+        attempts = 0
+        maxAttempts
+        gameActive = True
+
+  debug "=== Game Started ==="
+  debug ("Maximum attempts: " <> show maxAttempts)
+
+  -- Party Q makes first guess (too low)
+  result1 <- submit guesser do
+    exerciseCmd gameCid MakeGuess with guessedNumber = 30
+  
+  gameCid2 <- case result1 of
+    Left (hint, newCid) -> do
+      debug ("Guess 1 (30): " <> hint)
+      return newCid
+    Right resultCid -> do
+      debug "Guess 1 (30): Correct!"
+      error "Game ended unexpectedly"
+
+  -- Party Q makes second guess (too high)
+  result2 <- submit guesser do
+    exerciseCmd gameCid2 MakeGuess with guessedNumber = 50
+  
+  gameCid3 <- case result2 of
+    Left (hint, newCid) -> do
+      debug ("Guess 2 (50): " <> hint)
+      return newCid
+    Right resultCid -> do
+      debug "Guess 2 (50): Correct!"
+      error "Game ended unexpectedly"
+
+  -- Party Q makes third guess (correct!)
+  result3 <- submit guesser do
+    exerciseCmd gameCid3 MakeGuess with guessedNumber = 42
+  
+  case result3 of
+    Left (hint, _) -> debug ("Guess 3 (42): " <> hint)
+    Right resultCid -> do
+      debug "Guess 3 (42): Correct! Game won!"
+      -- Query the result
+      Some result <- queryContractId guesser resultCid
+      debug ("Final message: " <> result.finalMessage)
+      debug ("Total attempts: " <> show result.totalAttempts)
+
+  debug "=== Game Ended ==="
+  
+  return ()

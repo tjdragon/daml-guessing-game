@@ -1,0 +1,91 @@
+module NumberGuessingGame where
+
+-- Template for the number guessing game
+template GuessingGame
+  with
+    generator : Party      -- Party P who generates the number
+    guesser : Party        -- Party Q who tries to guess
+    secretNumber : Int     -- The secret number (only visible in contract)
+    attempts : Int         -- Number of attempts made
+    maxAttempts : Int      -- Maximum allowed attempts
+    gameActive : Bool      -- Whether the game is still active
+  where
+    signatory generator
+    observer guesser
+
+    -- Choice for the guesser to make a guess
+    choice MakeGuess : Either (Text, ContractId GuessingGame) (ContractId GuessingGameResult)
+      with
+        guessedNumber : Int
+      controller guesser
+      do
+        assertMsg "Game is no longer active" gameActive
+        assertMsg "Maximum attempts reached" (attempts < maxAttempts)
+        
+        let newAttempts = attempts + 1
+        
+        if guessedNumber == secretNumber
+          then do
+            -- Correct guess - create result contract
+            resultCid <- create GuessingGameResult
+              with
+                generator
+                guesser
+                secretNumber
+                totalAttempts = newAttempts
+                won = True
+                finalMessage = "Congratulations! You guessed correctly!"
+            return (Right resultCid)
+          else do
+            -- Incorrect guess - update game state
+            if newAttempts >= maxAttempts
+              then do
+                -- Game over - no more attempts
+                resultCid <- create GuessingGameResult
+                  with
+                    generator
+                    guesser
+                    secretNumber
+                    totalAttempts = newAttempts
+                    won = False
+                    finalMessage = "Game Over! You've used all attempts. The number was " <> show secretNumber
+                return (Right resultCid)
+              else do
+                -- Continue game with hint
+                let hint = if guessedNumber < secretNumber 
+                          then "Too low! Try a higher number."
+                          else "Too high! Try a lower number."
+                newGameCid <- create this with 
+                  attempts = newAttempts
+                return (Left (hint, newGameCid))
+
+    -- Choice for generator to end the game early
+    choice EndGame : ContractId GuessingGameResult
+      controller generator
+      do
+        create GuessingGameResult
+          with
+            generator
+            guesser
+            secretNumber
+            totalAttempts = attempts
+            won = False
+            finalMessage = "Game ended by generator. The number was " <> show secretNumber
+
+-- Template to record the final result of the game
+template GuessingGameResult
+  with
+    generator : Party
+    guesser : Party
+    secretNumber : Int
+    totalAttempts : Int
+    won : Bool
+    finalMessage : Text
+  where
+    signatory generator
+    observer guesser
+
+    choice AcknowledgeResult : ()
+      controller guesser
+      do
+        return ()
